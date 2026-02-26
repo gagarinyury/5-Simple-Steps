@@ -35,6 +35,7 @@ import confetti from 'canvas-confetti';
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { Capacitor } from '@capacitor/core';
+import { StatusBar, Style } from '@capacitor/status-bar';
 
 const WORKER_URL = 'https://one-step-ai.yurcheg13.workers.dev';
 const TRIAL_DAYS = 7;
@@ -65,7 +66,7 @@ const TRANSLATIONS = {
     subtitle: "Scientific Protocol v1.1",
     task_q: "What are you putting off?",
     task_p: "Just name the task. No pressure to finish it yet.",
-    task_h: "e.g., Writing that report...",
+    task_h: "e.g., Write the report...",
     emotion_q: "How does it feel?",
     emotion_p: "Labeling the emotion reduces its power over you.",
     contrast_q: "Imagine it's done.",
@@ -123,7 +124,7 @@ const TRANSLATIONS = {
     subtitle: "Научный протокол v1.1",
     task_q: "Что вы откладываете?",
     task_p: "Просто назовите задачу. Пока не нужно её завершать.",
-    task_h: "напр., Написать отчет...",
+    task_h: "напр., Написать отчёт...",
     emotion_q: "Что вы чувствуете?",
     emotion_p: "Называние эмоции снижает её власть над вами.",
     contrast_q: "Представьте, что всё готово.",
@@ -368,8 +369,13 @@ export default function App() {
     }
     setInstallDate(saved);
 
-    // Setup push notifications on native
+    // Setup native features
     if (Capacitor.isNativePlatform()) {
+      // Status bar - dark icons on light background
+      StatusBar.setStyle({ style: Style.Light });
+      StatusBar.setBackgroundColor({ color: '#F5F5F0' });
+
+      // Push notifications
       PushNotifications.requestPermissions().then(result => {
         if (result.receive === 'granted') {
           PushNotifications.register();
@@ -397,6 +403,8 @@ export default function App() {
       colors: ['#1c1917', '#57534e', '#a8a29e']
     });
   };
+  const speechListenerRef = useRef<any>(null);
+
   // Web Speech API fallback for browser dev
   useEffect(() => {
     if (Capacitor.isNativePlatform()) return;
@@ -424,27 +432,53 @@ export default function App() {
 
   const toggleListening = async () => {
     if (Capacitor.isNativePlatform()) {
-      // Native iOS Speech Recognition
-      if (isListening) {
-        await SpeechRecognition.stop();
-        setIsListening(false);
-      } else {
+      try {
+        if (isListening) {
+          await SpeechRecognition.stop();
+          speechListenerRef.current?.remove();
+          speechListenerRef.current = null;
+          setIsListening(false);
+          return;
+        }
+
+        // Check permission first
+        const perms = await SpeechRecognition.requestPermissions();
+        if (perms.speechRecognition === 'denied') {
+          console.warn('Speech recognition permission denied');
+          return;
+        }
+
         const { available } = await SpeechRecognition.available();
-        if (!available) return;
-        await SpeechRecognition.requestPermissions();
+        if (!available) {
+          console.warn('Speech recognition not available');
+          return;
+        }
+
+        // Remove any existing listener before adding a new one
+        speechListenerRef.current?.remove();
+        speechListenerRef.current = await SpeechRecognition.addListener(
+          'partialResults',
+          (data: any) => {
+            const match = data.matches?.[0];
+            if (match) {
+              handleVoiceInput(match);
+              SpeechRecognition.stop();
+              speechListenerRef.current?.remove();
+              speechListenerRef.current = null;
+              setIsListening(false);
+            }
+          }
+        );
+
         setIsListening(true);
         await SpeechRecognition.start({
           language: lang === 'en' ? 'en-US' : lang === 'ru' ? 'ru-RU' : lang === 'fr' ? 'fr-FR' : 'es-ES',
           maxResults: 1,
           popup: false,
         });
-        SpeechRecognition.addListener('partialResults', (data: any) => {
-          if (data.matches?.[0]) {
-            handleVoiceInput(data.matches[0]);
-            SpeechRecognition.stop();
-            setIsListening(false);
-          }
-        });
+      } catch (err) {
+        console.error('Speech recognition error:', err);
+        setIsListening(false);
       }
     } else {
       // Web browser fallback
@@ -635,22 +669,22 @@ export default function App() {
 
       case 'task':
         return (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className="space-y-8"
+            className="space-y-6"
           >
-            <div className="space-y-2">
-              <h1 className="text-4xl font-serif italic text-stone-800">{t.task_q}</h1>
-              <p className="text-stone-500">{t.task_p}</p>
+            <div className="space-y-1">
+              <h1 className="text-3xl font-serif italic text-stone-800">{t.task_q}</h1>
+              <p className="text-stone-500 text-sm">{t.task_p}</p>
             </div>
             <div className="relative">
               <input
                 autoFocus
                 type="text"
                 placeholder={t.task_h}
-                className="w-full text-2xl p-4 pr-28 bg-transparent border-b-2 border-stone-300 focus:border-stone-800 outline-none transition-colors font-light"
+                className="w-full text-xl p-4 pr-28 bg-transparent border-b-2 border-stone-300 focus:border-stone-800 outline-none transition-colors font-light"
                 value={data.task}
                 onChange={(e) => updateData({ task: e.target.value })}
                 onKeyDown={(e) => e.key === 'Enter' && data.task && nextStep('emotion')}
@@ -675,19 +709,20 @@ export default function App() {
           </motion.div>
         );
 
-      case 'emotion':
+      case 'emotion': {
+        const isCustomEmotion = data.emotion && !EMOTIONS(lang).some(e => e.label === data.emotion);
         return (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
-            className="space-y-8"
+            className="space-y-4"
           >
-            <div className="space-y-2">
+            <div className="space-y-1">
               <h2 className="text-3xl font-serif italic text-stone-800">{t.emotion_q}</h2>
-              <p className="text-stone-500">{t.emotion_p}</p>
+              <p className="text-stone-500 text-sm">{t.emotion_p}</p>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-3 gap-2">
               {EMOTIONS(lang).map((emo) => (
                 <button
                   key={emo.id}
@@ -695,18 +730,18 @@ export default function App() {
                     updateData({ emotion: emo.label });
                     nextStep('contrast');
                   }}
-                  className={`p-6 rounded-3xl border text-left transition-all hover:shadow-md group ${
-                    data.emotion === emo.label 
-                      ? 'bg-stone-800 text-white border-stone-800' 
-                      : 'bg-white border-stone-200 text-stone-700 hover:border-stone-400'
+                  className={`p-3 rounded-2xl border text-left transition-all active:scale-95 ${
+                    data.emotion === emo.label
+                      ? 'bg-stone-800 text-white border-stone-800'
+                      : 'bg-white border-stone-200 text-stone-700'
                   }`}
                 >
-                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-3 transition-colors ${
+                  <div className={`w-8 h-8 rounded-xl flex items-center justify-center mb-2 transition-colors ${
                     data.emotion === emo.label ? 'bg-white/20 text-white' : 'bg-stone-100 text-stone-600'
                   }`}>
-                    <emo.icon size={24} strokeWidth={1.5} />
+                    <emo.icon size={18} strokeWidth={1.5} />
                   </div>
-                  <span className="font-medium text-xs sm:text-sm leading-tight break-words">{emo.label}</span>
+                  <span className="font-medium text-xs leading-tight break-words">{emo.label}</span>
                 </button>
               ))}
             </div>
@@ -714,37 +749,46 @@ export default function App() {
               <input
                 type="text"
                 placeholder={t.custom_emotion}
-                className="w-full text-xl p-4 pr-16 bg-white rounded-2xl border border-stone-200 focus:border-stone-800 outline-none transition-colors"
-                value={data.emotion && !EMOTIONS(lang).some(e => e.label === data.emotion) ? data.emotion : ''}
+                className="w-full text-lg p-3 pr-16 bg-white rounded-2xl border border-stone-200 focus:border-stone-800 outline-none transition-colors"
+                value={isCustomEmotion ? data.emotion : ''}
                 onChange={(e) => updateData({ emotion: e.target.value })}
                 onKeyDown={(e) => e.key === 'Enter' && data.emotion && nextStep('contrast')}
               />
-              <button 
+              <button
                 onClick={toggleListening}
                 className={`absolute right-4 top-1/2 -translate-y-1/2 p-2 rounded-full transition-colors ${isListening ? 'text-rose-500 animate-pulse' : 'text-stone-400 hover:text-stone-800'}`}
               >
-                <Mic size={20} />
+                <Mic size={18} />
               </button>
             </div>
+            {isCustomEmotion && (
+              <button
+                onClick={() => nextStep('contrast')}
+                className="w-full py-3 bg-stone-800 text-white rounded-full font-medium hover:bg-stone-700 transition-colors flex items-center justify-center gap-2 active:scale-95"
+              >
+                {t.next} <ChevronRight size={18} />
+              </button>
+            )}
           </motion.div>
         );
+      }
 
       case 'contrast':
         return (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
-            className="space-y-8"
+            className="space-y-5"
           >
-            <div className="space-y-2">
+            <div className="space-y-1">
               <h2 className="text-3xl font-serif italic text-stone-800">{t.contrast_q}</h2>
-              <p className="text-stone-500">{t.contrast_p}</p>
+              <p className="text-stone-500 text-sm">{t.contrast_p}</p>
             </div>
             <div className="relative">
               <textarea
                 autoFocus
-                className="w-full text-xl p-4 pr-16 bg-stone-50 rounded-2xl border-none focus:ring-2 focus:ring-stone-200 outline-none min-h-[120px] resize-none"
+                className="w-full text-lg p-3 pr-16 bg-stone-50 rounded-2xl border-none focus:ring-2 focus:ring-stone-200 outline-none min-h-[80px] resize-none"
                 placeholder={t.contrast_h}
                 value={data.benefit}
                 onChange={(e) => updateData({ benefit: e.target.value })}
@@ -769,20 +813,20 @@ export default function App() {
 
       case 'obstacle':
         return (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
-            className="space-y-8"
+            className="space-y-5"
           >
-            <div className="space-y-2">
+            <div className="space-y-1">
               <h2 className="text-3xl font-serif italic text-stone-800">{t.obstacle_q}</h2>
-              <p className="text-stone-500">{t.obstacle_p}</p>
+              <p className="text-stone-500 text-sm">{t.obstacle_p}</p>
             </div>
             <div className="relative">
               <textarea
                 autoFocus
-                className="w-full text-xl p-4 pr-16 bg-stone-50 rounded-2xl border-none focus:ring-2 focus:ring-stone-200 outline-none min-h-[120px] resize-none"
+                className="w-full text-lg p-3 pr-16 bg-stone-50 rounded-2xl border-none focus:ring-2 focus:ring-stone-200 outline-none min-h-[80px] resize-none"
                 placeholder={t.obstacle_h}
                 value={data.obstacle}
                 onChange={(e) => updateData({ obstacle: e.target.value })}
@@ -933,50 +977,48 @@ export default function App() {
 
       case 'result':
         return (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="space-y-10 text-center"
+            className="space-y-5 text-center"
           >
-            <div className="space-y-4">
+            <div className="space-y-2">
               <div className="flex justify-center">
-                <div className="w-16 h-16 bg-emerald-50 rounded-full flex items-center justify-center text-emerald-500">
-                  <Sparkles size={32} />
+                <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center text-emerald-500">
+                  <Sparkles size={24} />
                 </div>
               </div>
-          <h2 className="text-4xl font-serif italic text-stone-800">{t.ready}</h2>
-          <p className="text-stone-500 text-sm px-4">{t.zeigarnik}</p>
+              <h2 className="text-3xl font-serif italic text-stone-800">{t.ready}</h2>
+              <p className="text-stone-500 text-xs px-4">{t.zeigarnik}</p>
             </div>
 
-            <div className="bg-white p-8 rounded-[2rem] shadow-xl shadow-stone-200/50 border border-stone-100 text-left space-y-6">
+            <div className="bg-white p-5 rounded-[1.5rem] shadow-xl shadow-stone-200/50 border border-stone-100 text-left space-y-4">
               <div>
-                <span className="text-xs font-bold text-stone-400 uppercase tracking-widest block mb-2">{t.mission}</span>
-                <p className="text-2xl text-stone-800 font-serif italic leading-tight">{data.task}</p>
+                <span className="text-[10px] font-bold text-stone-400 uppercase tracking-widest block mb-1">{t.mission}</span>
+                <p className="text-xl text-stone-800 font-serif italic leading-tight">{data.task}</p>
               </div>
-              
               <div className="h-px bg-stone-100 w-full" />
-
-              <div className="flex items-start gap-4">
-                <div className="mt-1 text-stone-400"><Target size={20} /></div>
+              <div className="flex items-start gap-3">
+                <div className="mt-1 text-stone-400"><Target size={16} /></div>
                 <div>
-                  <span className="text-xs font-bold text-stone-400 uppercase tracking-widest block mb-1">{t.first_step}</span>
-                  <p className="text-lg text-stone-700">{t.plan_then} <span className="font-semibold text-stone-900">{data.planAction}</span>.</p>
+                  <span className="text-[10px] font-bold text-stone-400 uppercase tracking-widest block mb-1">{t.first_step}</span>
+                  <p className="text-base text-stone-700">{t.plan_then} <span className="font-semibold text-stone-900">{data.planAction}</span>.</p>
                 </div>
               </div>
             </div>
 
-            <div className="space-y-4">
-              <button 
+            <div className="space-y-3">
+              <button
                 onClick={() => {
                   saveToHistory();
-                  setStep('task');
                   setData({ task: '', emotion: '', benefit: '', obstacle: '', planAction: '' });
+                  setStep('history');
                 }}
-                className="w-full py-5 bg-stone-800 text-white rounded-full font-medium text-lg shadow-lg shadow-stone-800/20 hover:bg-stone-700 transition-all hover:-translate-y-1"
+                className="w-full py-4 bg-stone-800 text-white rounded-full font-medium text-base shadow-lg shadow-stone-800/20 hover:bg-stone-700 transition-all active:scale-95"
               >
                 {t.start_timer}
               </button>
-              <button 
+              <button
                 onClick={() => setStep('task')}
                 className="text-stone-400 hover:text-stone-600 text-sm font-medium transition-colors"
               >
@@ -1024,7 +1066,7 @@ export default function App() {
                 {t.history_empty}
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-3 overflow-y-auto">
                 {history.map((item) => (
                   <div key={item.id} className="bg-white p-6 rounded-3xl border border-stone-100 flex items-center justify-between shadow-sm hover:shadow-md transition-shadow">
                     <div className="flex items-center gap-4">
@@ -1051,14 +1093,17 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F5F5F0] text-stone-800 font-sans selection:bg-stone-200">
+    <div className="h-[100dvh] flex flex-col bg-[#F5F5F0] text-stone-800 font-sans selection:bg-stone-200 overflow-hidden">
       {/* Background elements */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden">
         <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-stone-200/20 blur-[120px] rounded-full" />
         <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-rose-100/20 blur-[120px] rounded-full" />
       </div>
 
-      <header className="relative z-30 p-6 flex justify-between items-center">
+      <header
+        className="relative z-30 px-6 pb-3 flex justify-between items-center flex-shrink-0"
+        style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}
+      >
         <div className="flex items-center gap-2 overflow-hidden">
           <div className="w-8 h-8 bg-stone-800 rounded-lg flex-shrink-0 flex items-center justify-center text-white">
             <Target size={18} />
@@ -1129,8 +1174,8 @@ export default function App() {
         </div>
       </header>
 
-      <main className="relative z-10 max-w-2xl mx-auto px-6 pt-12 pb-24">
-        <div className="mb-12 flex items-center gap-4">
+      <main className="relative z-10 max-w-2xl mx-auto w-full px-6 pt-4 flex-1 flex flex-col overflow-hidden">
+        <div className="mb-6 flex items-center gap-4 flex-shrink-0">
           {step !== 'task' && step !== 'history' && step !== 'onboarding' && step !== 'pro' && (
             <button 
               onClick={() => {
@@ -1158,17 +1203,20 @@ export default function App() {
         </div>
 
         <AnimatePresence mode="wait">
-          <div key={step}>
+          <div key={step} className="flex-1 overflow-y-auto pb-4">
             {renderStep()}
           </div>
         </AnimatePresence>
       </main>
 
-      <footer className="fixed bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-[#F5F5F0] to-transparent pointer-events-none">
-        <div className="max-w-2xl mx-auto flex justify-center gap-8 text-[10px] font-bold text-stone-400 uppercase tracking-[0.2em]">
-          <span className="flex items-center gap-1"><Brain size={12} /> Affect Labeling</span>
-          <span className="flex items-center gap-1"><Target size={12} /> MCII Method</span>
-          <span className="flex items-center gap-1"><Clock size={12} /> Zeigarnik Effect</span>
+      <footer
+        className="relative z-10 px-6 pt-2 pb-3 bg-gradient-to-t from-[#F5F5F0] to-transparent pointer-events-none flex-shrink-0"
+        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+      >
+        <div className="max-w-2xl mx-auto flex justify-center gap-6 text-[9px] font-bold text-stone-400 uppercase tracking-[0.15em]">
+          <span className="flex items-center gap-1"><Brain size={10} /> Affect Labeling</span>
+          <span className="flex items-center gap-1"><Target size={10} /> MCII</span>
+          <span className="flex items-center gap-1"><Clock size={10} /> Zeigarnik</span>
         </div>
       </footer>
     </div>

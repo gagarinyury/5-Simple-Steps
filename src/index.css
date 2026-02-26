@@ -7,7 +7,8 @@
 }
 
 @layer base {
-  body {
+  html, body, #root {
+    background-color: #F5F5F0;
     @apply antialiased;
   }
 }
