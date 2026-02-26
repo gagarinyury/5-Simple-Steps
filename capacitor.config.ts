@@ -1,15 +1,15 @@
 import type { CapacitorConfig } from '@capacitor/cli';
+import { KeyboardResize } from '@capacitor/keyboard';
 
 const config: CapacitorConfig = {
   appId: 'com.onestep.app',
-  appName: 'One Step',
+  appName: '5 Simple Steps',
   webDir: 'dist',
-  ios: {
-    contentInset: 'always',
-  },
+  backgroundColor: '#F5F5F0',
   plugins: {
-    SpeechRecognition: {
-      // uses native Apple Speech Framework
+    Keyboard: {
+      resize: KeyboardResize.Body,
+      resizeOnFullScreen: true,
     },
     PushNotifications: {
       presentationOptions: ['badge', 'sound', 'alert'],

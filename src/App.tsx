@@ -5,16 +5,14 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  ChevronRight, 
-  ArrowLeft, 
-  Brain, 
-  Heart, 
-  Target, 
+import {
+  ChevronRight,
+  ArrowLeft,
+  Brain,
+  Heart,
+  Target,
   Sparkles,
   Clock,
-  Mic,
-  MicOff,
   Globe,
   Loader2,
   MessageSquareQuote,
@@ -32,10 +30,10 @@ import {
   Check
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
+import { Keyboard } from '@capacitor/keyboard';
 
 const WORKER_URL = 'https://one-step-ai.yurcheg13.workers.dev';
 const TRIAL_DAYS = 7;
@@ -62,7 +60,7 @@ interface AppData {
 
 const TRANSLATIONS = {
   en: {
-    title: "ONE STEP",
+    title: "5 SIMPLE STEPS",
     subtitle: "Scientific Protocol v1.1",
     task_q: "What are you putting off?",
     task_p: "Just name the task. No pressure to finish it yet.",
@@ -120,11 +118,11 @@ const TRANSLATIONS = {
     pro_active: "Pro Status Active"
   },
   ru: {
-    title: "ОДИН ШАГ",
+    title: "5 ПРОСТЫХ ШАГОВ",
     subtitle: "Научный протокол v1.1",
     task_q: "Что вы откладываете?",
     task_p: "Просто назовите задачу. Пока не нужно её завершать.",
-    task_h: "напр., Написать отчёт...",
+    task_h: "Написать отчёт...",
     emotion_q: "Что вы чувствуете?",
     emotion_p: "Называние эмоции снижает её власть над вами.",
     contrast_q: "Представьте, что всё готово.",
@@ -178,7 +176,7 @@ const TRANSLATIONS = {
     pro_active: "Статус Pro активен"
   },
   fr: {
-    title: "UN PAS",
+    title: "5 ÉTAPES SIMPLES",
     subtitle: "Protocole Scientifique v1.1",
     task_q: "Qu'est-ce que vous remettez à plus tard ?",
     task_p: "Nommez simplement la tâche. Pas de pression pour la finir maintenant.",
@@ -236,7 +234,7 @@ const TRANSLATIONS = {
     pro_active: "Statut Pro Actif"
   },
   es: {
-    title: "UN PASO",
+    title: "5 PASOS SENCILLOS",
     subtitle: "Protocolo Científico v1.1",
     task_q: "¿Qué estás postergando?",
     task_p: "Solo nombra la tarea. Sin presión para terminarla todavía.",
@@ -307,7 +305,6 @@ const EMOTIONS = (lang: Language) => [
 export default function App() {
   const [lang, setLang] = useState<Language>('en');
   const [step, setStep] = useState<Step>('onboarding');
-  const [isListening, setIsListening] = useState(false);
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [isLangOpen, setIsLangOpen] = useState(false);
   const [isPro, setIsPro] = useState(false);
@@ -323,7 +320,6 @@ export default function App() {
   });
 
   const t = TRANSLATIONS[lang];
-  const recognitionRef = useRef<any>(null);
 
   // True if still within 7-day free trial
   const isInTrial = (): boolean => {
@@ -375,6 +371,9 @@ export default function App() {
       StatusBar.setStyle({ style: Style.Light });
       StatusBar.setBackgroundColor({ color: '#F5F5F0' });
 
+      // Disable Keyboard Accessory Bar
+      Keyboard.setAccessoryBarVisible({ isVisible: false }).catch(() => { });
+
       // Push notifications
       PushNotifications.requestPermissions().then(result => {
         if (result.receive === 'granted') {
@@ -395,101 +394,13 @@ export default function App() {
     const newHistory = [newItem, ...history];
     setHistory(newHistory);
     localStorage.setItem('onestep_history', JSON.stringify(newHistory));
-    
+
     confetti({
       particleCount: 150,
       spread: 70,
       origin: { y: 0.6 },
       colors: ['#1c1917', '#57534e', '#a8a29e']
     });
-  };
-  const speechListenerRef = useRef<any>(null);
-
-  // Web Speech API fallback for browser dev
-  useEffect(() => {
-    if (Capacitor.isNativePlatform()) return;
-    if (typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window)) {
-      const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      recognitionRef.current = new SR();
-      recognitionRef.current.continuous = false;
-      recognitionRef.current.interimResults = false;
-      recognitionRef.current.onresult = (event: any) => {
-        handleVoiceInput(event.results[0][0].transcript);
-        setIsListening(false);
-      };
-      recognitionRef.current.onerror = () => setIsListening(false);
-      recognitionRef.current.onend = () => setIsListening(false);
-    }
-  }, [lang, step]);
-
-  const handleVoiceInput = (text: string) => {
-    if (step === 'task') updateData({ task: text });
-    if (step === 'emotion') updateData({ emotion: text });
-    if (step === 'contrast') updateData({ benefit: text });
-    if (step === 'obstacle') updateData({ obstacle: text });
-    if (step === 'plan') updateData({ planAction: text });
-  };
-
-  const toggleListening = async () => {
-    if (Capacitor.isNativePlatform()) {
-      try {
-        if (isListening) {
-          await SpeechRecognition.stop();
-          speechListenerRef.current?.remove();
-          speechListenerRef.current = null;
-          setIsListening(false);
-          return;
-        }
-
-        // Check permission first
-        const perms = await SpeechRecognition.requestPermissions();
-        if (perms.speechRecognition === 'denied') {
-          console.warn('Speech recognition permission denied');
-          return;
-        }
-
-        const { available } = await SpeechRecognition.available();
-        if (!available) {
-          console.warn('Speech recognition not available');
-          return;
-        }
-
-        // Remove any existing listener before adding a new one
-        speechListenerRef.current?.remove();
-        speechListenerRef.current = await SpeechRecognition.addListener(
-          'partialResults',
-          (data: any) => {
-            const match = data.matches?.[0];
-            if (match) {
-              handleVoiceInput(match);
-              SpeechRecognition.stop();
-              speechListenerRef.current?.remove();
-              speechListenerRef.current = null;
-              setIsListening(false);
-            }
-          }
-        );
-
-        setIsListening(true);
-        await SpeechRecognition.start({
-          language: lang === 'en' ? 'en-US' : lang === 'ru' ? 'ru-RU' : lang === 'fr' ? 'fr-FR' : 'es-ES',
-          maxResults: 1,
-          popup: false,
-        });
-      } catch (err) {
-        console.error('Speech recognition error:', err);
-        setIsListening(false);
-      }
-    } else {
-      // Web browser fallback
-      if (isListening) {
-        recognitionRef.current?.stop();
-      } else if (recognitionRef.current) {
-        recognitionRef.current.lang = lang === 'en' ? 'en-US' : lang === 'ru' ? 'ru-RU' : lang === 'fr' ? 'fr-FR' : 'es-ES';
-        recognitionRef.current.start();
-        setIsListening(true);
-      }
-    }
   };
 
   const updateData = (fields: Partial<AppData>) => {
@@ -521,7 +432,7 @@ export default function App() {
 
       const result = await response.json();
       updateData({ aiAdvice: result.text });
-      
+
       if (!isPro) {
         const newCount = aiUsageCount + 1;
         setAiUsageCount(newCount);
@@ -538,14 +449,14 @@ export default function App() {
     switch (step) {
       case 'onboarding':
         return (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
             className="flex flex-col items-center text-center space-y-12 py-8"
           >
             <div className="space-y-6">
-              <motion.div 
+              <motion.div
                 initial={{ scale: 0.8, rotate: -10 }}
                 animate={{ scale: 1, rotate: 0 }}
                 transition={{ type: "spring", stiffness: 100 }}
@@ -560,8 +471,8 @@ export default function App() {
                 {t.onboarding_p}
               </p>
             </div>
-            
-            <button 
+
+            <button
               onClick={() => setStep('task')}
               className="group relative px-12 py-5 bg-stone-800 text-white rounded-full text-xl font-medium overflow-hidden transition-all hover:shadow-2xl hover:-translate-y-1 active:scale-95"
             >
@@ -584,7 +495,7 @@ export default function App() {
         };
 
         return (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
@@ -611,7 +522,7 @@ export default function App() {
                       Your support allows us to keep the scientific protocol accessible to everyone.
                     </p>
                   </div>
-                  <button 
+                  <button
                     onClick={() => setStep('task')}
                     className="w-full py-4 bg-stone-800 text-white rounded-3xl font-bold hover:bg-stone-700 transition-all active:scale-95 shadow-lg"
                   >
@@ -623,7 +534,7 @@ export default function App() {
                   {/* Monthly Option */}
                   <div className="bg-white rounded-3xl p-6 border border-stone-100 shadow-lg flex flex-col items-center text-center space-y-4">
                     <div className="text-2xl font-bold text-stone-800">{t.pro_monthly_price} <span className="text-sm font-normal text-stone-400">/ month</span></div>
-                    <button 
+                    <button
                       onClick={handlePurchase}
                       className="w-full py-3 bg-stone-100 text-stone-800 rounded-2xl font-bold hover:bg-stone-200 transition-all active:scale-95"
                     >
@@ -634,7 +545,7 @@ export default function App() {
                   {/* Lifetime Option */}
                   <div className="bg-stone-800 rounded-3xl p-6 shadow-xl flex flex-col items-center text-center space-y-4 text-white">
                     <div className="text-2xl font-bold">{t.pro_price} <span className="text-sm font-normal opacity-60">lifetime</span></div>
-                    <button 
+                    <button
                       onClick={handlePurchase}
                       className="w-full py-3 bg-white text-stone-800 rounded-2xl font-bold hover:bg-stone-50 transition-all active:scale-95"
                     >
@@ -658,7 +569,7 @@ export default function App() {
               </div>
             </div>
 
-            <button 
+            <button
               onClick={() => setStep('task')}
               className="w-full text-stone-400 text-xs font-bold uppercase tracking-widest hover:text-stone-800 transition-colors"
             >
@@ -684,20 +595,14 @@ export default function App() {
                 autoFocus
                 type="text"
                 placeholder={t.task_h}
-                className="w-full text-xl p-4 pr-28 bg-transparent border-b-2 border-stone-300 focus:border-stone-800 outline-none transition-colors font-light"
+                className="w-full text-base p-4 pr-16 bg-transparent border-b-2 border-stone-300 focus:border-stone-800 outline-none transition-colors font-light"
                 value={data.task}
                 onChange={(e) => updateData({ task: e.target.value })}
                 onKeyDown={(e) => e.key === 'Enter' && data.task && nextStep('emotion')}
               />
               <div className="absolute right-0 bottom-4 flex items-center gap-2">
-                <button 
-                  onClick={toggleListening}
-                  className={`p-2 rounded-full transition-colors ${isListening ? 'text-rose-500 animate-pulse' : 'text-stone-400 hover:text-stone-800'}`}
-                >
-                  {isListening ? <MicOff size={24} /> : <Mic size={24} />}
-                </button>
                 {data.task && (
-                  <button 
+                  <button
                     onClick={() => nextStep('emotion')}
                     className="p-2 text-stone-800 hover:translate-x-1 transition-transform"
                   >
@@ -730,15 +635,13 @@ export default function App() {
                     updateData({ emotion: emo.label });
                     nextStep('contrast');
                   }}
-                  className={`p-3 rounded-2xl border text-left transition-all active:scale-95 ${
-                    data.emotion === emo.label
-                      ? 'bg-stone-800 text-white border-stone-800'
-                      : 'bg-white border-stone-200 text-stone-700'
-                  }`}
+                  className={`p-3 rounded-2xl border text-left transition-all active:scale-95 ${data.emotion === emo.label
+                    ? 'bg-stone-800 text-white border-stone-800'
+                    : 'bg-white border-stone-200 text-stone-700'
+                    }`}
                 >
-                  <div className={`w-8 h-8 rounded-xl flex items-center justify-center mb-2 transition-colors ${
-                    data.emotion === emo.label ? 'bg-white/20 text-white' : 'bg-stone-100 text-stone-600'
-                  }`}>
+                  <div className={`w-8 h-8 rounded-xl flex items-center justify-center mb-2 transition-colors ${data.emotion === emo.label ? 'bg-white/20 text-white' : 'bg-stone-100 text-stone-600'
+                    }`}>
                     <emo.icon size={18} strokeWidth={1.5} />
                   </div>
                   <span className="font-medium text-xs leading-tight break-words">{emo.label}</span>
@@ -749,17 +652,11 @@ export default function App() {
               <input
                 type="text"
                 placeholder={t.custom_emotion}
-                className="w-full text-lg p-3 pr-16 bg-white rounded-2xl border border-stone-200 focus:border-stone-800 outline-none transition-colors"
+                className="w-full text-lg p-3 pr-4 bg-white rounded-2xl border border-stone-200 focus:border-stone-800 outline-none transition-colors"
                 value={isCustomEmotion ? data.emotion : ''}
                 onChange={(e) => updateData({ emotion: e.target.value })}
                 onKeyDown={(e) => e.key === 'Enter' && data.emotion && nextStep('contrast')}
               />
-              <button
-                onClick={toggleListening}
-                className={`absolute right-4 top-1/2 -translate-y-1/2 p-2 rounded-full transition-colors ${isListening ? 'text-rose-500 animate-pulse' : 'text-stone-400 hover:text-stone-800'}`}
-              >
-                <Mic size={18} />
-              </button>
             </div>
             {isCustomEmotion && (
               <button
@@ -794,14 +691,8 @@ export default function App() {
                 onChange={(e) => updateData({ benefit: e.target.value })}
                 onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && data.benefit && nextStep('obstacle')}
               />
-              <button 
-                onClick={toggleListening}
-                className={`absolute right-4 bottom-4 p-2 rounded-full transition-colors ${isListening ? 'text-rose-500 animate-pulse' : 'text-stone-400 hover:text-stone-800'}`}
-              >
-                {isListening ? <MicOff size={24} /> : <Mic size={24} />}
-              </button>
             </div>
-            <button 
+            <button
               disabled={!data.benefit}
               onClick={() => nextStep('obstacle')}
               className="w-full py-4 bg-stone-800 text-white rounded-full font-medium disabled:opacity-50 hover:bg-stone-700 transition-colors flex items-center justify-center gap-2"
@@ -832,14 +723,8 @@ export default function App() {
                 onChange={(e) => updateData({ obstacle: e.target.value })}
                 onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && data.obstacle && generateAiInsight()}
               />
-              <button 
-                onClick={toggleListening}
-                className={`absolute right-4 bottom-4 p-2 rounded-full transition-colors ${isListening ? 'text-rose-500 animate-pulse' : 'text-stone-400 hover:text-stone-800'}`}
-              >
-                {isListening ? <MicOff size={24} /> : <Mic size={24} />}
-              </button>
             </div>
-            <button 
+            <button
               disabled={!data.obstacle}
               onClick={generateAiInsight}
               className="w-full py-4 bg-stone-800 text-white rounded-full font-medium disabled:opacity-50 hover:bg-stone-700 transition-colors flex items-center justify-center gap-2"
@@ -851,14 +736,14 @@ export default function App() {
 
       case 'compassion':
         return (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 1.05 }}
             className="space-y-8"
           >
             <div className="flex justify-center">
-              <motion.div 
+              <motion.div
                 animate={{ scale: isAiLoading ? [1, 1.1, 1] : 1 }}
                 transition={{ repeat: Infinity, duration: 2 }}
                 className="w-20 h-20 bg-rose-50 rounded-full flex items-center justify-center text-rose-500"
@@ -866,11 +751,11 @@ export default function App() {
                 <Heart size={40} fill="currentColor" />
               </motion.div>
             </div>
-            
+
             <div className="min-h-[200px] flex flex-col justify-center">
               <AnimatePresence mode="wait">
                 {isAiLoading ? (
-                  <motion.div 
+                  <motion.div
                     key="loading"
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -889,7 +774,7 @@ export default function App() {
                     </div>
                   </motion.div>
                 ) : data.aiAdvice ? (
-                  <motion.div 
+                  <motion.div
                     key="advice"
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -903,7 +788,7 @@ export default function App() {
                     </p>
                   </motion.div>
                 ) : (
-                  <motion.div 
+                  <motion.div
                     key="static"
                     className="space-y-4 text-center"
                   >
@@ -917,7 +802,7 @@ export default function App() {
             </div>
 
             {!isAiLoading && data.aiAdvice && (
-              <motion.button 
+              <motion.button
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 onClick={() => nextStep('plan')}
@@ -931,7 +816,7 @@ export default function App() {
 
       case 'plan':
         return (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
@@ -941,31 +826,25 @@ export default function App() {
               <h2 className="text-3xl font-serif italic text-stone-800">{t.plan_q}</h2>
               <p className="text-stone-500">{t.plan_p}</p>
             </div>
-            
+
             <div className="space-y-6 bg-stone-50 p-8 rounded-3xl border border-stone-100">
               <div className="space-y-4">
                 <label className="block text-sm font-medium text-stone-500 uppercase tracking-wider">{t.plan_then}</label>
                 <div className="relative">
-                  <input 
+                  <input
                     autoFocus
-                    type="text" 
+                    type="text"
                     placeholder={t.plan_h_then}
                     className="w-full text-xl bg-transparent border-b border-stone-300 focus:border-stone-800 outline-none pb-2 pr-16"
                     value={data.planAction}
                     onChange={(e) => updateData({ planAction: e.target.value })}
                     onKeyDown={(e) => e.key === 'Enter' && data.planAction && nextStep('result')}
                   />
-                  <button 
-                    onClick={toggleListening}
-                    className={`absolute right-0 bottom-2 p-1 rounded-full transition-colors ${isListening ? 'text-rose-500 animate-pulse' : 'text-stone-400 hover:text-stone-800'}`}
-                  >
-                    <Mic size={20} />
-                  </button>
                 </div>
               </div>
             </div>
 
-            <button 
+            <button
               disabled={!data.planAction}
               onClick={() => nextStep('result')}
               className="w-full py-4 bg-stone-800 text-white rounded-full font-medium disabled:opacity-50 hover:bg-stone-700 transition-colors"
@@ -980,29 +859,29 @@ export default function App() {
           <motion.div
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="space-y-5 text-center"
+            className="space-y-4 text-center pb-4"
           >
-            <div className="space-y-2">
+            <div className="space-y-1">
               <div className="flex justify-center">
-                <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center text-emerald-500">
+                <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center text-emerald-500 mb-2">
                   <Sparkles size={24} />
                 </div>
               </div>
               <h2 className="text-3xl font-serif italic text-stone-800">{t.ready}</h2>
-              <p className="text-stone-500 text-xs px-4">{t.zeigarnik}</p>
+              <p className="text-stone-500 text-xs px-4 leading-tight">{t.zeigarnik}</p>
             </div>
 
-            <div className="bg-white p-5 rounded-[1.5rem] shadow-xl shadow-stone-200/50 border border-stone-100 text-left space-y-4">
+            <div className="bg-white p-4 rounded-[1.5rem] shadow-lg shadow-stone-200/50 border border-stone-100 text-left space-y-3">
               <div>
-                <span className="text-[10px] font-bold text-stone-400 uppercase tracking-widest block mb-1">{t.mission}</span>
-                <p className="text-xl text-stone-800 font-serif italic leading-tight">{data.task}</p>
+                <span className="text-[10px] font-bold text-stone-400 uppercase tracking-widest block mb-0.5">{t.mission}</span>
+                <p className="text-lg text-stone-800 font-serif italic leading-tight">{data.task}</p>
               </div>
               <div className="h-px bg-stone-100 w-full" />
-              <div className="flex items-start gap-3">
-                <div className="mt-1 text-stone-400"><Target size={16} /></div>
+              <div className="flex items-start gap-2">
+                <div className="mt-0.5 text-stone-400"><Target size={16} /></div>
                 <div>
-                  <span className="text-[10px] font-bold text-stone-400 uppercase tracking-widest block mb-1">{t.first_step}</span>
-                  <p className="text-base text-stone-700">{t.plan_then} <span className="font-semibold text-stone-900">{data.planAction}</span>.</p>
+                  <span className="text-[10px] font-bold text-stone-400 uppercase tracking-widest block mb-0.5">{t.first_step}</span>
+                  <p className="text-sm text-stone-700 leading-tight">{t.plan_then} <span className="font-semibold text-stone-900">{data.planAction}</span>.</p>
                 </div>
               </div>
             </div>
@@ -1030,7 +909,7 @@ export default function App() {
 
       case 'history':
         return (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             className="space-y-8"
@@ -1039,11 +918,11 @@ export default function App() {
               <h2 className="text-3xl font-serif italic text-stone-800">{t.history_title}</h2>
               <div className="flex items-center gap-2">
                 {isPro && history.length > 0 && (
-                  <button 
+                  <button
                     onClick={() => {
                       const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(history));
                       const downloadAnchorNode = document.createElement('a');
-                      downloadAnchorNode.setAttribute("href",     dataStr);
+                      downloadAnchorNode.setAttribute("href", dataStr);
                       downloadAnchorNode.setAttribute("download", "onestep_history.json");
                       document.body.appendChild(downloadAnchorNode);
                       downloadAnchorNode.click();
@@ -1087,6 +966,15 @@ export default function App() {
                 ))}
               </div>
             )}
+
+            <div className="pt-4 flex justify-center pb-4">
+              <button
+                onClick={() => setStep('task')}
+                className="w-full py-4 bg-stone-800 text-white rounded-full font-medium shadow-lg hover:bg-stone-700 transition-all active:scale-95"
+              >
+                {t.start_over}
+              </button>
+            </div>
           </motion.div>
         );
     }
@@ -1110,19 +998,19 @@ export default function App() {
           </div>
           <span className="font-bold tracking-tighter text-xl whitespace-nowrap">{t.title}</span>
         </div>
-        
+
         <div className="flex items-center gap-2">
           <div className="relative">
-            <button 
+            <button
               onClick={() => setIsLangOpen(!isLangOpen)}
               className="p-2 bg-white/50 backdrop-blur-sm rounded-full border border-stone-200 text-stone-400 hover:text-stone-800 transition-colors flex items-center justify-center"
             >
               <Globe size={18} />
             </button>
-            
+
             <AnimatePresence>
               {isLangOpen && (
-                <motion.div 
+                <motion.div
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 10 }}
@@ -1148,14 +1036,14 @@ export default function App() {
           {step !== 'onboarding' && (
             <div className="flex items-center gap-2">
               {isPro ? (
-                <button 
+                <button
                   onClick={() => setStep('pro')}
                   className="w-9 h-9 bg-stone-800 text-white text-[8px] font-bold rounded-full flex items-center justify-center tracking-tighter"
                 >
                   PRO
                 </button>
               ) : (
-                <button 
+                <button
                   onClick={() => setStep('pro')}
                   className="p-2 bg-stone-100 text-stone-600 rounded-full border border-stone-200 hover:bg-stone-200 transition-colors"
                 >
@@ -1165,7 +1053,7 @@ export default function App() {
             </div>
           )}
 
-          <button 
+          <button
             onClick={() => setStep('history')}
             className="p-2 bg-white/50 backdrop-blur-sm rounded-full border border-stone-200 text-stone-400 hover:text-stone-800 transition-colors"
           >
@@ -1177,7 +1065,7 @@ export default function App() {
       <main className="relative z-10 max-w-2xl mx-auto w-full px-6 pt-4 flex-1 flex flex-col overflow-hidden">
         <div className="mb-6 flex items-center gap-4 flex-shrink-0">
           {step !== 'task' && step !== 'history' && step !== 'onboarding' && step !== 'pro' && (
-            <button 
+            <button
               onClick={() => {
                 const steps: Step[] = ['task', 'emotion', 'contrast', 'obstacle', 'compassion', 'plan', 'result'];
                 const currentIndex = steps.indexOf(step);
@@ -1190,11 +1078,11 @@ export default function App() {
           )}
           {step !== 'history' && step !== 'onboarding' && step !== 'pro' && (
             <div className="flex-1 h-1 bg-stone-200 rounded-full overflow-hidden">
-              <motion.div 
+              <motion.div
                 className="h-full bg-stone-800"
                 initial={{ width: '0%' }}
-                animate={{ 
-                  width: `${(['task', 'emotion', 'contrast', 'obstacle', 'compassion', 'plan', 'result'].indexOf(step) + 1) / 7 * 100}%` 
+                animate={{
+                  width: `${(['task', 'emotion', 'contrast', 'obstacle', 'compassion', 'plan', 'result'].indexOf(step) + 1) / 7 * 100}%`
                 }}
                 transition={{ type: "spring", stiffness: 50, damping: 20 }}
               />
