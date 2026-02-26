@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Background -->
+  <rect width="1024" height="1024" fill="#1c1917"/>
+
+  <!-- Outer ring -->
+  <circle cx="512" cy="512" r="300" fill="none" stroke="white" stroke-width="48" opacity="0.9"/>
+
+  <!-- Middle ring -->
+  <circle cx="512" cy="512" r="190" fill="none" stroke="white" stroke-width="40" opacity="0.7"/>
+
+  <!-- Inner ring -->
+  <circle cx="512" cy="512" r="90" fill="none" stroke="white" stroke-width="36" opacity="0.9"/>
+
+  <!-- Center dot -->
+  <circle cx="512" cy="512" r="36" fill="white"/>
+
+  <!-- Crosshair top -->
+  <line x1="512" y1="150" x2="512" y2="320" stroke="white" stroke-width="40" stroke-linecap="round" opacity="0.8"/>
+
+  <!-- Crosshair bottom -->
+  <line x1="512" y1="704" x2="512" y2="874" stroke="white" stroke-width="40" stroke-linecap="round" opacity="0.8"/>
+
+  <!-- Crosshair left -->
+  <line x1="150" y1="512" x2="320" y2="512" stroke="white" stroke-width="40" stroke-linecap="round" opacity="0.8"/>
+
+  <!-- Crosshair right -->
+  <line x1="704" y1="512" x2="874" y2="512" stroke="white" stroke-width="40" stroke-linecap="round" opacity="0.8"/>
+</svg>

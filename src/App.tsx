@@ -32,8 +32,13 @@ import {
   Check
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { SpeechRecognition } from '@capacitor-community/speech-recognition';
+import { PushNotifications } from '@capacitor/push-notifications';
+import { Capacitor } from '@capacitor/core';
 
 const WORKER_URL = 'https://one-step-ai.yurcheg13.workers.dev';
+const TRIAL_DAYS = 7;
+const FREE_DAILY_LIMIT = 3;
 
 type Language = 'en' | 'ru' | 'fr' | 'es';
 type Step = 'onboarding' | 'task' | 'emotion' | 'contrast' | 'obstacle' | 'compassion' | 'plan' | 'result' | 'history' | 'pro';
@@ -306,6 +311,7 @@ export default function App() {
   const [isLangOpen, setIsLangOpen] = useState(false);
   const [isPro, setIsPro] = useState(false);
   const [aiUsageCount, setAiUsageCount] = useState(0);
+  const [installDate, setInstallDate] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [data, setData] = useState<AppData>({
     task: '',
@@ -318,15 +324,58 @@ export default function App() {
   const t = TRANSLATIONS[lang];
   const recognitionRef = useRef<any>(null);
 
+  // True if still within 7-day free trial
+  const isInTrial = (): boolean => {
+    if (!installDate) return true;
+    const diffMs = Date.now() - new Date(installDate).getTime();
+    return diffMs < TRIAL_DAYS * 24 * 60 * 60 * 1000;
+  };
+
+  // True if user can use AI (trial OR pro OR under daily limit)
+  const canUseAi = (): boolean => {
+    if (isPro) return true;
+    if (isInTrial()) return true;
+    const today = new Date().toDateString();
+    const savedDate = localStorage.getItem('onestep_ai_date');
+    const count = savedDate === today ? aiUsageCount : 0;
+    return count < FREE_DAILY_LIMIT;
+  };
+
   useEffect(() => {
     const savedHistory = localStorage.getItem('onestep_history');
     if (savedHistory) setHistory(JSON.parse(savedHistory));
-    
+
     const savedPro = localStorage.getItem('onestep_ispro');
     if (savedPro) setIsPro(JSON.parse(savedPro));
 
-    const savedUsage = localStorage.getItem('onestep_ai_usage');
-    if (savedUsage) setAiUsageCount(JSON.parse(savedUsage));
+    // Reset daily counter if it's a new day
+    const today = new Date().toDateString();
+    const savedDate = localStorage.getItem('onestep_ai_date');
+    if (savedDate !== today) {
+      setAiUsageCount(0);
+      localStorage.setItem('onestep_ai_date', today);
+      localStorage.setItem('onestep_ai_usage', '0');
+    } else {
+      const savedUsage = localStorage.getItem('onestep_ai_usage');
+      if (savedUsage) setAiUsageCount(JSON.parse(savedUsage));
+    }
+
+    // Track install date for trial
+    let saved = localStorage.getItem('onestep_install_date');
+    if (!saved) {
+      saved = new Date().toISOString();
+      localStorage.setItem('onestep_install_date', saved);
+    }
+    setInstallDate(saved);
+
+    // Setup push notifications on native
+    if (Capacitor.isNativePlatform()) {
+      PushNotifications.requestPermissions().then(result => {
+        if (result.receive === 'granted') {
+          PushNotifications.register();
+        }
+      });
+    }
   }, []);
 
   const saveToHistory = () => {
@@ -348,19 +397,18 @@ export default function App() {
       colors: ['#1c1917', '#57534e', '#a8a29e']
     });
   };
+  // Web Speech API fallback for browser dev
   useEffect(() => {
+    if (Capacitor.isNativePlatform()) return;
     if (typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window)) {
-      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      recognitionRef.current = new SpeechRecognition();
+      const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      recognitionRef.current = new SR();
       recognitionRef.current.continuous = false;
       recognitionRef.current.interimResults = false;
-      
       recognitionRef.current.onresult = (event: any) => {
-        const transcript = event.results[0][0].transcript;
-        handleVoiceInput(transcript);
+        handleVoiceInput(event.results[0][0].transcript);
         setIsListening(false);
       };
-
       recognitionRef.current.onerror = () => setIsListening(false);
       recognitionRef.current.onend = () => setIsListening(false);
     }
@@ -374,11 +422,35 @@ export default function App() {
     if (step === 'plan') updateData({ planAction: text });
   };
 
-  const toggleListening = () => {
-    if (isListening) {
-      recognitionRef.current?.stop();
+  const toggleListening = async () => {
+    if (Capacitor.isNativePlatform()) {
+      // Native iOS Speech Recognition
+      if (isListening) {
+        await SpeechRecognition.stop();
+        setIsListening(false);
+      } else {
+        const { available } = await SpeechRecognition.available();
+        if (!available) return;
+        await SpeechRecognition.requestPermissions();
+        setIsListening(true);
+        await SpeechRecognition.start({
+          language: lang === 'en' ? 'en-US' : lang === 'ru' ? 'ru-RU' : lang === 'fr' ? 'fr-FR' : 'es-ES',
+          maxResults: 1,
+          popup: false,
+        });
+        SpeechRecognition.addListener('partialResults', (data: any) => {
+          if (data.matches?.[0]) {
+            handleVoiceInput(data.matches[0]);
+            SpeechRecognition.stop();
+            setIsListening(false);
+          }
+        });
+      }
     } else {
-      if (recognitionRef.current) {
+      // Web browser fallback
+      if (isListening) {
+        recognitionRef.current?.stop();
+      } else if (recognitionRef.current) {
         recognitionRef.current.lang = lang === 'en' ? 'en-US' : lang === 'ru' ? 'ru-RU' : lang === 'fr' ? 'fr-FR' : 'es-ES';
         recognitionRef.current.start();
         setIsListening(true);
@@ -393,7 +465,7 @@ export default function App() {
   const nextStep = (next: Step) => setStep(next);
 
   const generateAiInsight = async () => {
-    if (!isPro && aiUsageCount >= 3) {
+    if (!canUseAi()) {
       setStep('pro');
       return;
     }
